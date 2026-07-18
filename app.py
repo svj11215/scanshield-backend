@@ -10,44 +10,67 @@ import os
 app = Flask(__name__)
 CORS(app)
 
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024
+
 UPLOAD_FOLDER = "uploads"
+REPORTS_FOLDER = "reports"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+os.makedirs(REPORTS_FOLDER, exist_ok=True)
+
+
+@app.errorhandler(413)
+def request_entity_too_large(error):
+    return jsonify({"error": "File too large (Maximum 100 MB)"}), 413
+
+
+@app.errorhandler(404)
+def page_not_found(error):
+    return jsonify({"error": "Endpoint not found"}), 404
+
+
+@app.errorhandler(500)
+def internal_server_error(error):
+    return jsonify({"error": "Internal server error"}), 500
 
 
 @app.route("/")
 def home():
     return jsonify({
         "message": "ScanShield Backend Running",
-        "status": "success"
+        "status": "success",
+        "version": "1.0.0",
+        "service": "ScanShield API",
+        "endpoints": [
+            "/",
+            "/analyze"
+        ]
     })
 
 
 @app.route("/analyze", methods=["POST"])
 def analyze():
-
     if "file" not in request.files:
         return jsonify({"error": "No file uploaded"}), 400
 
     file = request.files["file"]
 
     if file.filename == "":
-        return jsonify({"error": "No file selected"}), 400
+        return jsonify({"error": "Empty filename"}), 400
+
+    filename_lower = file.filename.lower()
+    if not (filename_lower.endswith(".apk") or filename_lower.endswith(".pdf")):
+        return jsonify({"error": "Unsupported extension"}), 400
 
     filepath = os.path.join(UPLOAD_FOLDER, file.filename)
     file.save(filepath)
 
     try:
-        if file.filename.lower().endswith(".apk"):
+        if filename_lower.endswith(".apk"):
             result = analyze_apk(filepath)
-
-        elif file.filename.lower().endswith(".pdf"):
+        else:
             result = analyze_pdf(filepath)
 
-        else:
-            return jsonify({"error": "Unsupported file type"}), 400
-
         result.update(calculate_risk(result))
-
         return jsonify(result)
 
     finally:
